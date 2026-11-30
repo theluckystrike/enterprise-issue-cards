@@ -1,5 +1,5 @@
-import { Notice, PluginSettingTab, type App, type SettingDefinitionItem } from 'obsidian';
-import { sponsorsSettingItems } from './license/github-obsidian';
+import { Notice, PluginSettingTab, type App, type SettingDefinitionItem, type Setting } from 'obsidian';
+import { sponsorsSettingItems, proNoticeKind, renderProValueCard } from './license/github-obsidian';
 import { normalizeHost, validateHost } from './core';
 import { isPro, PRO_UI } from './pro';
 import type EnterpriseIssueCardsPlugin from './main';
@@ -31,7 +31,7 @@ export class EnterpriseIssueCardsSettingTab extends PluginSettingTab {
 
 	productSettingDefinitions(): SettingDefinitionItem[] {
 		return [
-			...(this.plugin.pro ? sponsorsSettingItems(this.plugin.pro, PRO_UI) : []),
+			{ name: 'Pro catalog value', visible: () => !this.plugin.pro || proNoticeKind(this.plugin.pro) === 'pitch', render: (setting: Setting) => { setting.settingEl.empty(); renderProValueCard(setting.settingEl, { pluginId: 'enterprise-issue-cards', surface: 'settings', detail: PRO_UI.proSummary }); } }, ...(this.plugin.pro ? sponsorsSettingItems(this.plugin.pro, PRO_UI) : []),
 			{ name: 'Server host', desc: 'Root HTTPS host of your Enterprise Server. HTTP and base paths are not supported.', control: { type: 'text', key: 'host', placeholder: 'https://git.example.test', validate: (v) => validateHost(String(v)) ?? undefined } },
 			{ name: 'Access token', desc: 'Paste a read token for the current server, then select Save token. Kept only in Obsidian secret storage. An empty value removes it.', render: (setting) => {
 				let value = '';
