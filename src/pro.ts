@@ -19,7 +19,7 @@ export const PRO_UI = {
 	profileTitle: 'Named server profile (Pro)',
 	projectTitle: 'Local project list (Pro)',
 	proSummary: 'Pro adds several named server profiles, a scheduled refresh of a saved ticket list, and a local project list of cached tickets.',
-	priceText: 'Sponsor $5 a month, or $15 once. When you have paid $15 in total, Pro stays on.',
+	priceText: 'Sponsor $29 once or $9 a month. When you have paid $29 in total, Pro stays on.',
 };
 
 type Listener = () => void;
