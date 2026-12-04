@@ -15,9 +15,14 @@ export interface EnterpriseIssueCardsSettings {
 export const DEFAULT_SETTINGS: EnterpriseIssueCardsSettings = { host: '', profiles: [], tickets: '', refreshMinutes: 0 };
 export function normalizeSettings(s: Partial<EnterpriseIssueCardsSettings> | null): EnterpriseIssueCardsSettings {
 	return {
-		host: typeof s?.host === 'string' ? s.host.trim() : '',
-		profiles: Array.isArray(s?.profiles) ? s.profiles.filter((p) => p && typeof p.name === 'string' && typeof p.host === 'string' && normalizeHost(p.host)).slice(0, 20).map((p) => ({ name: p.name.slice(0, 80), host: normalizeHost(p.host) })) : [],
-		tickets: typeof s?.tickets === 'string' ? s.tickets.split('\n').slice(0, 50).join('\n') : '',
+		host: typeof s?.host === 'string' ? s.host.replace(/^\uFEFF/, '').trim() : '',
+		profiles: Array.isArray(s?.profiles)
+			? s.profiles
+					.filter((p) => p && typeof p.name === 'string' && p.name.replace(/^\uFEFF/, '').trim().length > 0 && typeof p.host === 'string' && normalizeHost(p.host))
+					.slice(0, 20)
+					.map((p) => ({ name: p.name.replace(/^\uFEFF/, '').trim().slice(0, 80), host: normalizeHost(p.host) }))
+			: [],
+		tickets: typeof s?.tickets === 'string' ? s.tickets.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n').slice(0, 50).join('\n') : '',
 		refreshMinutes: typeof s?.refreshMinutes === 'number' && Number.isFinite(s.refreshMinutes) && s.refreshMinutes >= 10 ? Math.min(1440, Math.round(s.refreshMinutes)) : 0,
 	};
 }

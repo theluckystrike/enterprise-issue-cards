@@ -86,6 +86,41 @@ describe('requestUrl mock wiring', () => {
 
 describe('extractFields empty body', () => {
 	it('shows the empty-body message for an empty or blank body, not only for null', () => {
-		for (const body of ['', '  \n ']) expect(extractFields({ title: 'T', state: 'open', labels: [], user: { login: 'a' }, body }).body).toBe('(no body text on this issue)');
+		for (const body of ['', '  \n ', '\uFEFF  \r\n']) expect(extractFields({ title: 'T', state: 'open', labels: [], user: { login: 'a' }, body }).body).toBe('(no body text on this issue)');
+	});
+});
+
+describe('defensive edge cases', () => {
+	it('strips UTF-8 BOM from host and issue URL inputs', () => {
+		expect(validateHost('\uFEFFhttps://git.example.test/')).toBeNull();
+		const parsed = parseIssueUrl('\uFEFFhttps://git.example.test/team/repo/issues/7', '\uFEFFhttps://git.example.test');
+		expect(parsed.ok).toBe(true);
+		if (parsed.ok) expect(parsed.part.num).toBe(7);
+	});
+
+	it('handles null, undefined and non-object inputs without throwing', () => {
+		expect(validateHost(null as unknown as string)).toContain('HTTPS');
+		expect(parseIssueUrl(null as unknown as string, 'https://git.example.test').ok).toBe(false);
+		expect(extractFields(null as unknown as Record<string, unknown>)).toEqual({
+			title: '',
+			state: '',
+			labels: [],
+			author: '',
+			body: '(no body text on this issue)',
+		});
+		expect(cardLines({ title: 'T', state: 'open', labels: null as unknown as string[], author: 'a', body: null as unknown as string })).toEqual([
+			'Title: T',
+			'State: open',
+			'Labels: (none)',
+			'Author: a',
+			'',
+		]);
+	});
+
+	it('handles NaN and non-finite HTTP status codes cleanly in onFetchError', () => {
+		const err = onFetchError(Number.NaN, null);
+		expect(err.keepCache).toBe(true);
+		expect(err.message).toContain('unknown status');
+		expect(err.message).not.toContain('NaN');
 	});
 });

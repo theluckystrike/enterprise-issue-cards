@@ -27,16 +27,19 @@ export default class EnterpriseIssueCardsPlugin extends Plugin {
 	private saving: Promise<void> = Promise.resolve();
 	private lastScheduled = Date.now();
 	private refreshing = false;
+	private unloaded = false;
 
 	async onload(): Promise<void> {
+		this.unloaded = false;
 		// First: "What's new" reads its state before the settings load (packages/hello). It does not wait.
 		setupHello(this, WHATS_NEW);
 		const data = await this.loadData() as Record<string, unknown> | null;
+		if (this.unloaded) return;
 		this.settings = normalizeSettings(data);
 		if (data?.cache && typeof data.cache === 'object') {
 			for (const [key, value] of Object.entries(data.cache)) {
 				const e = value as Partial<CacheEntry> | null;
-				if (e?.key === key && e.fields && typeof e.fetchedAt === 'number') {
+				if (e?.key === key && e.fields && typeof e.fetchedAt === 'number' && Number.isFinite(e.fetchedAt)) {
 					const f = e.fields;
 					if (typeof f.title === 'string' && typeof f.state === 'string' && typeof f.author === 'string' && typeof f.body === 'string' && Array.isArray(f.labels) && f.labels.every((l) => typeof l === 'string')) this.cache[key] = e as CacheEntry;
 				}
@@ -66,7 +69,14 @@ export default class EnterpriseIssueCardsPlugin extends Plugin {
 			}, 60_000));
 		});
 	}
-	onunload(): void { resetPro(); this.cards.clear(); }
+	onunload(): void {
+		this.unloaded = true;
+		resetPro();
+		this.cards.clear();
+		this.pending.clear();
+		this.pausedUntil.clear();
+		this.lastError.clear();
+	}
 	async loadSettings(): Promise<void> { this.settings = normalizeSettings(await this.loadData() as Partial<EnterpriseIssueCardsSettings> | null); }
 	async getToken(host = this.settings.host): Promise<string> { return this.app.secretStorage.getSecret(await tokenId(host)) ?? ''; }
 	async setToken(value: string, host = this.settings.host): Promise<void> {
@@ -88,9 +98,9 @@ export default class EnterpriseIssueCardsPlugin extends Plugin {
 		} catch { /* The parser gives the error. */ }
 		return parseIssueUrl(url, host);
 	}
-	private redraw(fetchMissing = false): void { for (const card of this.cards) void card.draw(fetchMissing); }
+	private redraw(fetchMissing = false): void { if (this.unloaded) return; for (const card of this.cards) void card.draw(fetchMissing); }
 	/** Redraws only the cards of one issue. A card of another issue can be in a read, and a redraw would drop its result. */
-	private redrawKey(key: string): void { for (const card of this.cards) if (card.key === key) void card.draw(false); }
+	private redrawKey(key: string): void { if (this.unloaded) return; for (const card of this.cards) if (card.key === key) void card.draw(false); }
 	async fetchIssue(url: string, manual = false): Promise<string> {
 		const parsed = this.resolve(url);
 		if (!parsed.ok) return parsed.error;
@@ -113,6 +123,7 @@ export default class EnterpriseIssueCardsPlugin extends Plugin {
 		if (!token) return 'No access token for this server. Save a read token in the plugin settings.';
 		try {
 			const res = await this.issueRequest(origin, url, token);
+			if (this.unloaded) return '';
 			if (res.status >= 200 && res.status < 300) {
 				const json = res.json as unknown;
 				if (!json || typeof json !== 'object' || typeof (json as Record<string, unknown>).title !== 'string') return 'The server returned an unsupported issue response.';
@@ -124,38 +135,46 @@ export default class EnterpriseIssueCardsPlugin extends Plugin {
 			}
 			const headers = Object.fromEntries(Object.entries(res.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
 			const rateLimited = res.status === 429 || (res.status === 403 && (headers['x-ratelimit-remaining'] === '0' || !!headers['retry-after']));
-			if (rateLimited) this.pausedUntil.set(part.host, Date.now() + Math.max(60 * 60 * 1000, (Number(headers['retry-after']) || 0) * 1000));
+			if (rateLimited) {
+				const retryAfter = Number(headers['retry-after']);
+				const retryMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 0;
+				this.pausedUntil.set(part.host, Date.now() + Math.max(60 * 60 * 1000, retryMs));
+			}
 			const error = onFetchError(rateLimited ? 429 : res.status, this.cache[key] ?? null);
+			if (this.unloaded) return error.message;
 			this.lastError.set(key, error.message);
 			if (!error.keepCache) { delete this.cache[key]; await this.saveSettings(); }
 			this.redrawKey(key);
 			return error.message;
 		} catch {
 			const message = 'Network or storage error. The last cached card is kept. Retry by hand with Refresh.';
+			if (this.unloaded) return message;
 			this.lastError.set(key, message);
 			this.redrawKey(key);
 			return message;
 		}
 	}
 	async scheduledTick(now = Date.now()): Promise<void> {
+		if (this.unloaded) return;
 		const ms = this.settings.refreshMinutes * 60_000;
 		if (!isPro() || !ms || now - this.lastScheduled < ms) return;
 		this.lastScheduled = now;
 		await this.refreshSaved();
 	}
 	async refreshSaved(): Promise<void> {
-		if (!isPro() || this.refreshing) return;
+		if (this.unloaded || !isPro() || this.refreshing) return;
 		this.refreshing = true;
 		try {
 			for (const url of this.savedUrls()) {
-				if (!isPro()) break;
+				if (this.unloaded || !isPro()) break;
 				await this.fetchIssue(url);
+				if (this.unloaded) break;
 				await new Promise<void>((done) => window.setTimeout(done, 1000));
 			}
 			this.redraw(false);
 		} finally { this.refreshing = false; }
 	}
-	savedUrls(): string[] { return [...new Set(this.settings.tickets.split('\n').map((s) => s.trim()).filter(Boolean))].slice(0, 50); }
+	savedUrls(): string[] { return [...new Set(this.settings.tickets.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/).map((s) => s.trim()).filter(Boolean))].slice(0, 50); }
 	async saveProfile(profile: ServerProfile, token: string): Promise<boolean> {
 		if (!isPro() || !profile.name.trim() || !normalizeHost(profile.host)) return false;
 		const host = normalizeHost(profile.host);
@@ -182,7 +201,7 @@ class TicketRenderChild extends MarkdownRenderChild {
 	constructor(el: HTMLElement, private plugin: EnterpriseIssueCardsPlugin, private source: string) { super(el); }
 	async draw(fetchMissing = true): Promise<void> {
 		const revision = ++this.revision;
-		const url = (this.source.split('\n').map((s) => s.trim()).find(Boolean) ?? '').replace(/^url:\s*/i, '');
+		const url = (this.source.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/).map((s) => s.trim()).find(Boolean) ?? '').replace(/^url:\s*/i, '');
 		const parsed = this.plugin.resolve(url);
 		if (!parsed.ok) { this.key = ''; this.paint([!this.plugin.settings.host ? 'No server host is set. Open the plugin settings.' : parsed.error]); return; }
 		const key = cacheKey(parsed.part);

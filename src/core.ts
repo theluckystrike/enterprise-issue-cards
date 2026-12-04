@@ -17,9 +17,14 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = { host: '', tokenRef: 'eic-api-token' };
 
+/** Strips a leading UTF-8 BOM and trims whitespace safely for non-string inputs. */
+function cleanString(raw: unknown): string {
+	return typeof raw === 'string' ? raw.replace(/^\uFEFF/, '').trim() : '';
+}
+
 /** Lowercases the host and strips a trailing slash. Empty when the value is not a usable host. */
 export function normalizeHost(raw: string): string {
-	const v = raw.trim().toLowerCase().replace(/\/+$/, '');
+	const v = cleanString(raw).toLowerCase().replace(/\/+$/, '');
 	try {
 		const u = new URL(v);
 		return /^https:\/\/[a-z0-9.-]+(:\d{2,5})?$/.test(v) && u.hostname && !u.username && !u.password ? u.origin : '';
@@ -30,7 +35,7 @@ export function normalizeHost(raw: string): string {
 
 /** The card only accepts one HTTPS host with no base path. HTTP or a path is a clear error before any request. */
 export function validateHost(raw: string): string | null {
-	const v = raw.trim();
+	const v = cleanString(raw);
 	if (!v) return 'Set the HTTPS host of your GitHub Enterprise Server, for example https://git.example.test';
 	if (/^http:\/\//i.test(v)) return 'Only an HTTPS host works here. Use https://git.example.test, not http.';
 	const u = v.toLowerCase().replace(/\/+$/, '');
@@ -46,7 +51,7 @@ export function parseIssueUrl(url: string, allowedHost: string): ParseResult {
 	if (!allowed) return { ok: false, error: 'Set the server host in the plugin settings first.' };
 	let u: URL;
 	try {
-		u = new URL(url.trim());
+		u = new URL(cleanString(url));
 	} catch {
 		return { ok: false, error: 'The ticket block does not hold a valid URL.' };
 	}
@@ -83,6 +88,9 @@ export interface CardFields {
 
 /** Picks the five fields. A null, empty or blank body becomes an empty-body message. */
 export function extractFields(issue: Record<string, unknown>): CardFields {
+	if (!issue || typeof issue !== 'object') {
+		return { title: '', state: '', labels: [], author: '', body: '(no body text on this issue)' };
+	}
 	const labels = Array.isArray(issue.labels)
 		? issue.labels
 				.map((l) => {
@@ -95,7 +103,7 @@ export function extractFields(issue: Record<string, unknown>): CardFields {
 				})
 				.filter((n) => n.length > 0)
 		: [];
-	const rawBody = typeof issue.body === 'string' ? issue.body : null;
+	const rawBody = typeof issue.body === 'string' ? issue.body.replace(/^\uFEFF/, '') : null;
 	return {
 		title: typeof issue.title === 'string' ? issue.title : '',
 		state: typeof issue.state === 'string' ? issue.state : '',
@@ -107,8 +115,10 @@ export function extractFields(issue: Record<string, unknown>): CardFields {
 
 /** One line of card text. Plain text only; the renderer uses textContent, so scripts and images stay inert. */
 export function cardLines(f: CardFields): string[] {
-	const out = [`Title: ${f.title}`, `State: ${f.state}`, `Labels: ${f.labels.length > 0 ? f.labels.join(', ') : '(none)'}`, `Author: ${f.author}`];
-	out.push(...f.body.split(/\r\n|\r|\n/));
+	const labels = Array.isArray(f?.labels) ? f.labels : [];
+	const body = typeof f?.body === 'string' ? f.body : '';
+	const out = [`Title: ${f?.title ?? ''}`, `State: ${f?.state ?? ''}`, `Labels: ${labels.length > 0 ? labels.join(', ') : '(none)'}`, `Author: ${f?.author ?? ''}`];
+	out.push(...body.split(/\r\n|\r|\n/));
 	return out;
 }
 
@@ -142,6 +152,7 @@ export function runCase(op: string, a: unknown, b: unknown): unknown {
 
 /** A rate limit or server error keeps the last good card and never starts a retry loop. */
 export function onFetchError(status: number, entry: CacheEntry | null): { keepCache: boolean; message: string } {
+	if (!Number.isFinite(status)) return { keepCache: true, message: 'Network or server error (unknown status). Showing the last cached card. Retry by hand.' };
 	if (status === 401 || status === 403) return { keepCache: true, message: 'Access error: the server rejected the token. Check the token in the plugin settings. The token is not shown here.' };
 	if (status === 404) return { keepCache: false, message: 'The server has no issue at this URL. Check the address, or the token may not see private issues.' };
 	if (status === 429) return { keepCache: true, message: 'Rate limit: the server asked to slow down. Showing the last cached card. Retry by hand with the Refresh button.' };

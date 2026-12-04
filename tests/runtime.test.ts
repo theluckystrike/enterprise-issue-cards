@@ -7,6 +7,7 @@ import { requestEnterpriseIssue } from '../src/enterprise-request';
 import { bindPro, resetPro } from '../src/pro';
 import { SponsorsManager } from '../src/license/index';
 import { SPONSORS } from '../src/pro';
+import { normalizeSettings } from '../src/settings';
 import manifest from '../manifest.json';
 const url = 'https://git.example.test/team/repo/issues/42';
 const key = 'git.example.test/team/repo#42';
@@ -157,5 +158,47 @@ describe('Pro guards', () => {
 		await p.scheduledTick(Date.now() + 599_000); expect(p.issueRequest).not.toHaveBeenCalled();
 		const task = p.scheduledTick(Date.now() + 600_001); await vi.runAllTimersAsync(); await task;
 		expect(p.issueRequest).toHaveBeenCalledOnce(); expect(p.cache[key].fields.title).toBe('scheduled');
+	});
+});
+describe('defensive lifecycle and normalization guards', () => {
+	it('normalizes CRLF and UTF-8 BOM in saved tickets and profiles', async () => {
+		const s = normalizeSettings({
+			host: '\uFEFFhttps://git.example.test',
+			tickets: `\uFEFF${url}\r\n${url}\r\n`,
+			profiles: [{ name: '  \uFEFFWork  ', host: 'https://work.example.test/' }, { name: '   ', host: 'https://empty.example.test' }],
+			refreshMinutes: Number.NaN,
+		});
+		expect(s.host).toBe('https://git.example.test');
+		expect(s.tickets).toBe(`${url}\n${url}\n`);
+		expect(s.profiles).toEqual([{ name: 'Work', host: 'https://work.example.test' }]);
+		expect(s.refreshMinutes).toBe(0);
+		const { p } = await plugin();
+		p.settings.tickets = `\uFEFF${url}\r\n${url}\r\n`;
+		expect(p.savedUrls()).toEqual([url]);
+	});
+	it('rejects whitespace-only tokens in requestEnterpriseIssue', () => {
+		expect(() => requestEnterpriseIssue('https://git.example.test', url, '   \t  ')).toThrow();
+		expect(request).not.toHaveBeenCalled();
+	});
+	it('guards onunload against scheduled refreshes and clears transient state', async () => {
+		pro(true); const { p } = await plugin();
+		p.settings.tickets = url; p.settings.refreshMinutes = 10;
+		p.lastError.set(key, 'stale error');
+		p.issueRequest = vi.fn();
+		p.onunload();
+		expect(p.lastError.size).toBe(0);
+		await p.scheduledTick(Date.now() + 700_000);
+		await p.refreshSaved();
+		expect(p.issueRequest).not.toHaveBeenCalled();
+	});
+	it('ignores corrupted cache entries with non-finite fetchedAt during onload', async () => {
+		const { p } = await plugin();
+		p.loadData = vi.fn(async () => ({
+			host: 'https://git.example.test',
+			cache: { [key]: { key, fields, fetchedAt: Number.NaN } },
+		}));
+		await p.onload();
+		expect(p.cache[key]).toBeUndefined();
+		p.onunload();
 	});
 });
