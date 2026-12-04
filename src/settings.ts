@@ -36,7 +36,24 @@ export class EnterpriseIssueCardsSettingTab extends PluginSettingTab {
 
 	productSettingDefinitions(): SettingDefinitionItem[] {
 		return [
-			{ name: 'Pro catalog value', visible: () => !this.plugin.pro || proNoticeKind(this.plugin.pro) === 'pitch', render: (setting: Setting) => { setting.settingEl.empty(); renderProValueCard(setting.settingEl, { pluginId: 'enterprise-issue-cards', surface: 'settings', detail: PRO_UI.proSummary }); } }, ...(this.plugin.pro ? sponsorsSettingItems(this.plugin.pro, PRO_UI) : []),
+			{
+				name: 'Pro catalog value',
+				visible: () => !this.plugin.pro || proNoticeKind(this.plugin.pro) === 'pitch',
+				render: (setting: Setting) => {
+					setting.settingEl.empty();
+					renderProValueCard(setting.settingEl, {
+						pluginId: 'enterprise-issue-cards',
+						surface: 'settings',
+						detail: PRO_UI.proSummary,
+						proFeatures: [
+							'Configure multiple named Enterprise Server profiles with separate secret tokens',
+							'Schedule automatic refreshes for a saved list of up to 50 issue URLs',
+							'Browse a local project list of cached tickets without hitting the server',
+						],
+					});
+				},
+			},
+			...(this.plugin.pro ? sponsorsSettingItems(this.plugin.pro, PRO_UI) : []),
 			{ name: 'Server host', desc: 'Root HTTPS host of your Enterprise Server. HTTP and base paths are not supported.', control: { type: 'text', key: 'host', placeholder: 'https://git.example.test', validate: (v) => validateHost(String(v)) ?? undefined } },
 			{ name: 'Access token', desc: 'Paste a read token for the current server, then select Save token. Kept only in Obsidian secret storage. An empty value removes it.', render: (setting) => {
 				let value = '';
