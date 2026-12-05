@@ -111,3 +111,22 @@ After a successful check, Pro can work offline for up to 14 days. Sign out or a 
 ## Support
 
 Give the publisher your Obsidian version, Enterprise Server version and the error text. Remove tokens and private issue text from a bug report. Include a small sample block if company rules permit it. The publisher is theluckystrike at notemods.com. No server account or issue is created by the plugin.
+
+## Thirty-second quickstart
+
+1. Open Obsidian Settings, select Community plugins, and enable Enterprise Issue Cards.
+2. Open the Enterprise Issue Cards settings tab to review default vault options.
+3. Run the main command from the Obsidian command palette to test it on any note.
+
+## Free and Pro comparison
+
+| Feature | Free | NoteMods Pro ($29 once or $9 monthly) |
+| --- | --- | --- |
+| Core plugin workflow | Included | Included |
+| Saved presets and Pro options | Limited | Included across all 278+ NoteMods plugins |
+| Activation method | None needed | Instant GitHub sign-in with no license keys |
+| Obsidian Starter Vaults | [35 free Starter Vaults](https://notemods.com/starter-vault/) | [35 free Starter Vaults](https://notemods.com/starter-vault/) |
+
+- [Get lifetime Pro ($29 once)](https://github.com/sponsors/theluckystrike/sponsorships?tier_id=690565)
+- [Try 60 free Obsidian browser tools](https://notemods.com/tools/)
+- [Download 35 Obsidian Starter Vaults](https://notemods.com/starter-vault/)
